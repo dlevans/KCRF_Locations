@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Map Entry Creator</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      margin: 2rem;
+      max-width: 700px;
+    }
+    label {
+      display: block;
+      margin-top: 1rem;
+    }
+    input, select, textarea {
+      width: 100%;
+      padding: 0.5rem;
+      margin-top: 0.25rem;
+    }
+    button {
+      margin-top: 1rem;
+      padding: 0.5rem 1rem;
+      font-size: 1rem;
+      background: #4CAF50;
+      color: white;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+      margin-right: 0.5rem;
+    }
+    button:hover {
+      background: #45a049;
+    }
+    .nav-buttons {
+      margin-top: 1.5rem;
+    }
+    pre {
+      background: #f4f4f4;
+      padding: 1rem;
+      border: 1px solid #ccc;
+      overflow-x: auto;
+      max-height: 300px;
+    }
+  </style>
+</head>
+<body>
+
+  <h1>Add/Edit Map Entry</h1>
+
+  <input type="file" id="loadFile" accept=".json">
+  <button onclick="loadJson()">Load JSON</button>
+  <button onclick="exportJson()">Export JSON</button>
+
+  <form id="entryForm">
+    <label>Type:
+      <select id="type" required>
+        <option value="vendor">Vendor</option>
+        <option value="bathroom">Bathroom</option>
+        <option value="stage">Stage</option>
+      </select>
+    </label>
+
+    <label>Vendor Type (if applicable):
+      <input type="text" id="vendortype" placeholder="e.g., accessories">
+    </label>
+
+    <label>Name:
+      <input type="text" id="name" required>
+    </label>
+
+    <label>GPS Coordinates (lat, lon):
+      <input type="text" id="gps" placeholder="e.g., 39.1114, -94.8741" required>
+    </label>
+
+    <label>Description:
+      <textarea id="description" rows="3"></textarea>
+    </label>
+
+    <label>Building Number:
+      <input type="text" id="buildingnumber" placeholder="Leave blank to use ID">
+    </label>
+
+    <label>Links (comma separated):
+      <input type="text" id="links" placeholder="http://example.com,...">
+    </label>
+
+    <label>Schedule (for stages - performer,time; use comma between performer/time and semicolon between acts):
+      <input type="text" id="schedule" placeholder="Band 1,18:00-19:00; Band 2,19:30-20:30">
+    </label>
+
+    <button type="button" onclick="saveEntry()">Save</button>
+    <button type="button" onclick="updateEntry()">Update Current</button>
+  </form>
+
+  <div class="nav-buttons">
+    <button onclick="goTo(0)">⏮ First</button>
+    <button onclick="step(-10)">«10</button>
+    <button onclick="step(-5)">«5</button>
+    <button onclick="step(-1)">‹1</button>
+    <button onclick="step(1)">1›</button>
+    <button onclick="step(5)">5»</button>
+    <button onclick="step(10)">10»</button>
+    <button onclick="goTo(entries.length - 1)">⏭ Last</button>
+  </div>
+
+  <label>Search by Building Number:
+    <input type="text" id="buildingSearch" placeholder="Enter building number">
+    <button onclick="searchByBuilding()">Search</button>
+  </label>
+
+  <h2>Generated JSON:</h2>
+  <pre id="jsonOutput">[]</pre>
+
+  <script>
+    let entries = [];
+    let nextId = 1;
+    let currentIndex = -1;
+
+    function populateForm(entry) {
+      document.getElementById('type').value = entry.type || '';
+      document.getElementById('vendortype').value = entry.vendortype || '';
+      document.getElementById('name').value = entry.name || '';
+      document.getElementById('gps').value = `${entry.latitude}, ${entry.longitude}`;
+      document.getElementById('description').value = entry.description || '';
+      document.getElementById('buildingnumber').value = entry.buildingnumber || '';
+      document.getElementById('links').value = (entry.links || []).join(', ');
+      document.getElementById('schedule').value = (entry.schedule || []).map(s => `${s.performer},${s.time}`).join('; ');
+    }
+
+    function saveEntry() {
+      const entry = buildEntry();
+      entries.push(entry);
+      nextId++;
+      currentIndex = entries.length - 1;
+      updateOutput();
+      document.getElementById('entryForm').reset();
+    }
+
+    function updateEntry() {
+      if (currentIndex < 0 || currentIndex >= entries.length) return alert("No entry selected.");
+      entries[currentIndex] = buildEntry(entries[currentIndex].id);
+      updateOutput();
+    }
+
+    function buildEntry(idOverride = nextId.toString()) {
+      const type = document.getElementById('type').value;
+      const vendortype = document.getElementById('vendortype').value;
+      const name = document.getElementById('name').value;
+      const gps = document.getElementById('gps').value.trim();
+      const description = document.getElementById('description').value;
+      const buildingnumber = document.getElementById('buildingnumber').value || idOverride;
+      const linksRaw = document.getElementById('links').value;
+      const scheduleRaw = document.getElementById('schedule').value;
+
+      const [latStr, lonStr] = gps.split(',').map(v => v.trim());
+      const latitude = parseFloat(latStr);
+      const longitude = parseFloat(lonStr);
+      if (isNaN(latitude) || isNaN(longitude)) {
+        alert("Invalid GPS coordinates.");
+        return;
+      }
+
+      const links = linksRaw ? linksRaw.split(',').map(l => l.trim()) : [""];
+      const schedule = [];
+      if (type === "stage" && scheduleRaw) {
+        for (let item of scheduleRaw.split(';')) {
+          const [performer, time] = item.split(',');
+          if (performer && time) {
+            schedule.push({ performer: performer.trim(), time: time.trim() });
+          }
+        }
+      }
+
+      return {
+        id: idOverride,
+        buildingnumber,
+        type,
+        vendortype,
+        name,
+        latitude,
+        longitude,
+        description,
+        links,
+        schedule
+      };
+    }
+
+    function updateOutput() {
+      document.getElementById('jsonOutput').textContent = JSON.stringify(entries, null, 2);
+    }
+
+    function loadJson() {
+      const file = document.getElementById('loadFile').files[0];
+      if (!file) return alert("Please select a JSON file.");
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        try {
+          const data = JSON.parse(e.target.result);
+          if (!Array.isArray(data)) throw new Error("JSON is not an array");
+          entries = data;
+          const maxId = entries.reduce((max, e) => Math.max(max, parseInt(e.id) || 0), 0);
+          nextId = maxId + 1;
+          currentIndex = 0;
+          populateForm(entries[0]);
+          updateOutput();
+          alert(`Loaded ${entries.length} entries.`);
+        } catch (err) {
+          alert("Error parsing JSON: " + err.message);
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    function step(n) {
+      if (entries.length === 0) return;
+      currentIndex = Math.min(entries.length - 1, Math.max(0, currentIndex + n));
+      populateForm(entries[currentIndex]);
+    }
+
+    function goTo(index) {
+      if (index < 0 || index >= entries.length) return;
+      currentIndex = index;
+      populateForm(entries[index]);
+    }
+
+    function searchByBuilding() {
+      const bn = document.getElementById('buildingSearch').value.trim();
+      if (!bn) return;
+      const index = entries.findIndex(e => e.buildingnumber === bn);
+      if (index === -1) {
+        alert("Building number not found.");
+        return;
+      }
+      goTo(index);
+    }
+
+    function exportJson() {
+      const blob = new Blob([JSON.stringify(entries, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "locations.json";
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+  </script>
+</body>
+</html>
